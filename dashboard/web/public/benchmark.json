@@ -1,0 +1,27 @@
+{
+  "observed": {
+    "Records": 100,
+    "Mean duration (s)": null,
+    "Median duration (s)": null,
+    "Total commands": 720,
+    "Distinct command strings": 333,
+    "Commands per record": 7.2,
+    "Median commands": 7.0,
+    "Records with 2+ commands (%)": 62.0,
+    "Bait path references (sessions)": null,
+    "Later command after reference (sessions)": null,
+    "Distinct technique IDs (heuristic)": 8,
+    "Snort candidates": 159,
+    "YARA candidates": 100,
+    "Distinct published technique IDs": 21
+  },
+  "static": {
+    "Non-idle decisions": 0,
+    "Sandboxes with bait changes": 0
+  },
+  "adaptive": {
+    "Non-idle decisions": 100,
+    "Sandboxes with bait changes": 100
+  },
+  "sha256": "2f8341591ec772c637abb3e48a39b407f83f5090b2ddc7a406b2958cffad80ec"
+}
