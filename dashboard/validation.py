@@ -135,6 +135,11 @@ def main():
         rows = public_rows(args.public)
         data = dict(observed=metrics(rows, True), static=replay(rows,"do_nothing"),
                     adaptive=replay(rows,ADAPT), sha256=SAMPLE)
+        data["records"] = [
+            [i, len(row["commands"]), len(set(row["commands"])),
+             sorted({label.split()[0].rstrip(":") for label in row["labels"] if label})]
+            for i, row in enumerate(rows, 1)
+        ]
         name = "benchmark.json"
     else:
         if not args.origin or not args.matched:
