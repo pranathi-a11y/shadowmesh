@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShadowMesh | Cowrie evidence</title>
+<style>
+body{margin:4% auto;padding:0 5%;max-width:1060px;background:#f6f5ef;color:#16342f;font:16px/1.5 system-ui}
+header,nav{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+a,small{color:#096b61}h1{font-size:clamp(28px,5vw,46px);margin:.4em 0}
+button,select,article{border:1px solid #cbd8d2;border-radius:10px;padding:12px;background:white;color:inherit;font:inherit}
+select{flex:1;min-width:0;max-width:100%}button{background:#125f53;color:white;cursor:pointer}
+article{padding:3%;margin-top:18px;overflow-wrap:anywhere}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}
+section div{background:#eff5f2;padding:14px;border-radius:8px}
+b{display:block;font-size:20px}p{color:#53665f}strong{color:#904b15}
+li{padding:10px 0;border-bottom:1px solid #eee}code{display:block;white-space:pre-wrap}
+</style>
+<header><small>SHADOWMESH &nbsp; / &nbsp; COWRIE</small><a href="/">Dashboard</a></header>
+<h1>Session evidence</h1>
+<p>Inspect the latest 100 indexed sessions. Simulator runs also reach Cowrie.
+Overlap checks cover only the dashboard’s 20 most recent jobs since restart.
+A connection alone cannot establish intent or external origin.</p>
+<nav><select aria-label="Recorded session" id="picker"></select>
+<button id="refresh">Refresh</button><label><input type="checkbox" id="auto" checked> Live · 5s</label></nav>
+<p role="status" id="status"></p>
+<article hidden id="report"></article>
+<script>
+const byId = id => document.getElementById(id)
+const picker = byId('picker'), report = byId('report')
+const time = value => Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : 'Unknown'
+function add(parent, tag, value) {
+  const node = document.createElement(tag)
+  node.textContent = value ?? ''
+  parent.append(node)
+  return node
+}
+async function get(path) {
+  const response = await fetch('/api/' + path, {cache:'no-store'})
+  if (!response.ok) throw Error('API unavailable')
+  return response.json()
+}
+function origin(s, jobs) {
+  const start = Date.parse(s.session_start)
+  const end = s.session_active ? Date.now() : Date.parse(s.session_end)
+  if (!jobs || !Number.isFinite(start) || !Number.isFinite(end) || end < start)
+    return 'Origin unverified · overlap check unavailable'
+  const overlap = jobs.some(j => j.name?.endsWith(' scenario') &&
+    Date.parse(j.started_at) <= end && (!j.finished_at || Date.parse(j.finished_at) >= start))
+  return overlap ? 'Possible simulation · overlaps a dashboard scenario' :
+    'Origin unverified · no matching recent scenario'
+}
+function render(s, jobs, events, actions) {
+  report.replaceChildren()
+  add(report,'strong',origin(s,jobs))
+  add(report,'h2',s.session_id)
+  add(report,'p',[s.attacker_ip || 'Unknown source',s.service || 'Cowrie',
+    s.session_active == null ? 'Unknown state' : s.session_active ? 'Active' : 'Closed'].join(' · '))
+  add(report,'p',time(s.session_start) + ' → ' + (s.session_active ? 'ongoing' : time(s.session_end)))
+  const grid = add(report,'section')
+  for (const [key,value] of Object.entries({
+    'Login attempts':s.login_attempts,
+    'Login success':s.login_success == null ? null : s.login_success ? 'Yes' : 'No',
+    'Commands':s.command_count,'Duration (s)':s.session_duration,
+    'Brute-force flag':s.brute_force_detected == null ? null : s.brute_force_detected ? 'Yes' : 'No'
+  })) add(add(grid,'div',key),'b',value ?? '—')
+  add(report,'h3','Cowrie events · ' + events.length)
+  if (!events.length) add(report,'p','No event records returned. Check indexing and Elasticsearch.')
+  if (events.length === 200) add(report,'p','Showing the first 200 events. More may exist.')
+  const list = add(report,'ol')
+  for (const e of events) {
+    const item = add(list,'li')
+    add(item,'small',time(e['@timestamp'] ?? e.timestamp) + '  ')
+    add(item,'span',e.event_type || 'Unknown event')
+    if (e.command) {
+      const detail = add(item,'details')
+      add(detail,'summary','Reveal recorded command (may contain sensitive text)')
+      add(detail,'code',e.command)
+    }
+  }
+  add(report,'h3','Adaptive actions · ' + actions.length)
+  if (!actions.length) add(report,'p','No action records returned.')
+  if (actions.length === 100) add(report,'p','Showing the first 100 actions.')
+  for (const a of actions) add(report,'p',time(a['@timestamp'] ?? a.timestamp) + ' · ' +
+    (a.action_name || a.name || a.action || 'Unknown action'))
+}
+let sequence = 0, busy = false
+async function update() {
+  const current = ++sequence
+  busy = true
+  const selected = picker.value
+  try {
+    const [{sessions}, jobs] = await Promise.all([get('sessions?limit=100'),get('jobs').catch(()=>null)])
+    if (current !== sequence) return
+    const rows = sessions.filter(s=>s.session_id)
+    picker.replaceChildren(...rows.map(s=>new Option(
+      [s.session_id,s.attacker_ip,time(s.session_start)].join(' · '),s.session_id)))
+    if (selected) picker.value = selected
+    if (!picker.value) {
+      report.hidden = true
+      byId('status').textContent = rows.length ? 'Selection expired. Choose a session.' :
+        'No sessions returned. Check Cowrie, the log forwarder and Elasticsearch.'
+      return
+    }
+    const s = rows.find(row=>row.session_id === picker.value)
+    const base = 'sessions/' + encodeURIComponent(s.session_id)
+    const [{events},{actions}] = await Promise.all([get(base+'/events'),get(base+'/actions')])
+    if (current !== sequence) return
+    render(s,jobs?.jobs,events,actions)
+    report.hidden = false
+    byId('status').textContent = 'Last checked ' + new Date().toLocaleTimeString() +
+      ' · Pause Live to inspect commands. Empty results can indicate an index error.'
+  } catch {
+    if (current === sequence) {
+      report.hidden = true
+      byId('status').textContent = 'Could not load session data. Check the dashboard API.'
+    }
+  } finally {
+    if (current === sequence) busy = false
+  }
+}
+picker.onchange = () => { report.hidden = true; update() }
+byId('refresh').onclick = update
+setInterval(()=>{ if (byId('auto').checked && !busy && !document.hidden) update() },5000)
+update()
+</script>
+</html>
