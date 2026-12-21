@@ -15,15 +15,18 @@ th:first-child,td:first-child{text-align:left;width:42%}
 i{display:block;margin:4px 0 0 auto;height:6px;background:#0b7a68;border-radius:5px}
 td:nth-child(2):not(:last-child) i{background:#637790}
 code{overflow-wrap:anywhere}summary{cursor:pointer} @media(max-width:520px){table{font-size:13px}}
+select,button{background:#13594f;color:white;font:inherit;padding:9px;border:0;border-radius:8px;cursor:pointer}
+button:disabled{opacity:.45}#detail{padding:14px;background:#f3f7f5;border-radius:10px;overflow-wrap:anywhere}
+#policy{overflow:auto}#policy th:first-child{width:32%}#policy td:last-child i{background:#a55b19}
 </style>
 <header><small>SHADOWMESH &nbsp; / &nbsp; VALIDATION</small><a href="/">Return to dashboard</a></header>
-<h1>Does adaptation improve engagement?</h1>
+<button id="export" disabled>Download summary · Markdown</button><h1>Does adaptation improve engagement?</h1>
 <nav><a href="#source">01 · Real telemetry</a><a href="#replay">02 · Policy replay</a><a href="#pair">03 · Matched experiment</a></nav>
 <section id="source"><small>REAL · PUBLIC COWRIE DATA</small>
 <h2>What did the sensors record?</h2>
 <p>First 100 records in the 2024 split. Each record groups post-login commands by source IP across the period. One record may span several connections. This convenience sample does not represent all traffic.</p>
 <div id="observed">Loading benchmark…</div>
-<p>Engagement proxy = records containing at least two commands. Distinct commands use exact strings. Missing timestamps and bait exposure are marked N/A. Candidate rules come from ShadowMesh’s generator in memory, counted per record without global deduplication. Technique labels and heuristic matches use different methods.</p>
+<p>Engagement proxy = records containing at least two commands. Distinct commands use exact strings. Missing timestamps and bait exposure are marked N/A. Candidate rules come from ShadowMesh’s generator in memory, counted before filtering. Unique patterns exclude structural failures and duplicates. Snort content must occur in the original input. YARA comparisons use unordered command literals without placeholder IPs. These checks do not compile rules or measure detection accuracy. Technique labels and heuristic matches use different methods.</p>
 <h3>Command activity by record</h3>
 <div id="distribution"></div>
 <details><summary>Inspect individual public records</summary>
@@ -32,14 +35,25 @@ code{overflow-wrap:anywhere}summary{cursor:pointer} @media(max-width:520px){tabl
 <details><summary>Source and reproducibility</summary>
 <p>Derived from <a href="https://github.com/zyw-286/shell-attack-evolution-dataset/tree/main/dataset">Wang et al., IEEE SRDS 2025</a>, CC BY 4.0. Aggregated and reprocessed locally. Sample SHA-256</p><code id="digest"></code></details></section>
 <section id="replay"><small>OFFLINE REPLAY · IDENTICAL INPUTS</small>
-<h2>Did the policy change bait?</h2>
-<p>Each arm starts with clean placeholder files. Static takes no action. Adaptive uses the deterministic post-login policy and the actual file executor. Bars share a scale within each row.</p>
+<h2>How did the three policies respond?</h2>
+<p>Each policy sees the same historical records and starts with a fresh sandbox per record. PPO uses the trained checkpoint’s deterministic actor. Each row has its own scale.</p>
 <div id="policy"></div>
-<p><strong>This tests bait changes only.</strong> The input commands cannot react to the changes. PPO, bait realism, and subsequent attacker behaviour remain untested.</p></section>
+<p><strong>Offline reward cannot measure engagement.</strong> On these post-login records the scoring function adds 5 for credentials, 3 for a file and 0 for inaction. Fixed inputs cannot respond to the bait.</p>
+<h3>Inspect a decision</h3>
+<label>Record <select id="line"></select></label>
+<label>Policy <select id="arm"></select></label>
+<div id="detail"></div>
+<p>Zero defaults cover missing duration, login attempts, brute-force flag and downloads. SSH and successful login are assumed. Technique count is heuristic. Only PPO consumes the numeric vector.</p>
+</section>
 <section id="pair"><small>INDEPENDENT COWRIE LOGS</small>
 <h2>Static versus adaptive engagement</h2>
+<a download="visits.csv" href="data:text/csv;charset=utf-8,arm%2Cblock%2Cparticipant%2Ctrigger%2Cvisit%2Cready_utc%2Cpath%2Caction%2Cvisible%0A">Download human trial CSV template</a>
+<details><summary>Record an authorized matched trial</summary>
+<p>Use a private isolated sensor per arm, one consenting participant per visit and a new participant in each arm. Record a warm-up and the immediate next connection, the same target path and block ID across arms, actual action, checked availability time and visibility. Use anonymous participant codes. Keep logs outside the web directory.</p>
+<code>python -m dashboard.validation --pair static.jsonl adaptive.jsonl --origin human --visits visits.csv --matched</code>
+</details>
 <div id="comparison">No matched experiment loaded. Duration, engagement lift and bait follow-up remain unmeasured. See VALIDATION.md to import two independent logs.</div>
-<p>Only complete connections count. A reference means a tracked absolute bait path appeared in command input. Follow-up means another command in the same connection. Neither confirms a successful read. Differences are descriptive.</p></section>
+<p>Only complete connections count. A matched manifest links a trigger to the immediate next visit after readiness. Only a tracked read command there counts as an attempt. Additional commands are reported separately. Successful reads remain unverified. Unlinked logs have no attributable outcomes. Differences are descriptive.</p></section>
 <script>
 const el = id => document.getElementById(id)
 function node(parent,tag,text) {
@@ -71,10 +85,80 @@ async function read(name) {
   if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) return null
   return response.json()
 }
+const labels = ['Static','Deterministic','PPO']
+let benchmark, experiment, checked = false
+function decision(data) {
+  const i = Number(el('line').value || 0), j = Number(el('arm').value || 0)
+  const record = data.trace[i], box = el('detail')
+  const [action,score,status] = record.decisions[j]
+  box.replaceChildren()
+  node(box,'p','Configured policy · '+data.policies[j])
+  node(box,'code','['+record.state.join(', ')+']')
+  node(box,'p',data.fields.map((f,k)=>f+'='+record.state[k]).join(' · '))
+  node(box,'b','Action '+action+' · '+data.actions[action])
+  node(box,'p',status+' · offline reward '+score)
+  const base=record.state[1]*0.5+record.state[7]*3
+  node(box,'p','Score breakdown · '+record.state[1]+' commands × 0.5 + '+record.state[7]+' techniques × 3 + '+(score-base)+' action bonus')
+  node(box,'p','Observed next visit and bait interaction · unavailable in historical data')
+}
+function renderReplay(data) {
+  const t=node(el('policy'),'table'), head=node(t,'tr')
+  for (const title of ['Metric',...labels]) node(head,'th',title)
+  for (const key of Object.keys(data.static)) {
+    const row=node(t,'tr'), values=[data.static[key],data.adaptive[key],data.ppo[key]]
+    node(row,'td',key)
+    for (const n of values) {
+      const c=node(row,'td',n)
+      if (n>0) node(c,'i').style.width=(100*n/Math.max(...values))+'%'
+    }
+  }
+  data.trace.forEach((_,i)=>node(el('line'),'option',i+1).value=i)
+  labels.forEach((name,i)=>node(el('arm'),'option',name).value=i)
+  el('arm').value='2'
+  el('arm').onchange=el('line').onchange=()=>decision(data)
+  decision(data)
+}
+function summary(d,e) {
+  const rows = obj=>Object.entries(obj).map(([k,v])=>'- '+k+' = '+(v??'N/A')).join('\n')
+  const lines=['# ShadowMesh experimental validation',new Date().toISOString(),
+    '## Public observations','Wang et al., IEEE SRDS 2025, CC BY 4.0. '+d.source,
+    '2024 sessions, first 100 IP-grouped records. SHA-256 '+d.sha256,
+    'Convenience sample. Missing dwell time and bait exposure. Engagement proxy uses at least two commands.',
+    rows(d.observed),'Unique patterns use structural checks, source content and command-only YARA sets. No compilation or accuracy test.',
+    '## Offline replay','Checkpoint SHA-256 '+d.checkpoint,
+    'Identical records, fresh placeholder files per run. PPO uses deterministic NumPy inference. Missing duration, downloads, login attempts and brute-force flag default to zero. Post-login SSH assumed.',
+    'Reward includes command and technique counts plus action bonuses (credentials +5, file +3). Replay cannot show engagement or realism.']
+  ;[d.static,d.adaptive,d.ppo].forEach((arm,j)=>{
+    const counts={}
+    for (const r of d.trace) {
+      const a=d.actions[r.decisions[j][0]]
+      counts[a]=(counts[a]||0)+1
+    }
+    lines.push('### '+d.policies[j],rows(arm),rows(counts))
+  })
+  lines.push('## Independent evaluation')
+  if(e) lines.push('Operator-declared origin '+e.origin+' · input hashes '+e.sha256.join(' / '),
+    'Excluded groups '+e.excluded.join(' / '),
+    e.visits?'Matched trigger and next visit after readiness. Manifest SHA-256 '+e.manifest_sha256+
+    '. Only next visits scored. Visibility is operator reported. Read attempts do not establish successful access.':'All complete connections. No next-visit attribution.',
+    '### Static', rows(e.static),'### Adaptive',rows(e.adaptive),'Descriptive differences only. Assignment and matching require operator verification.')
+  else lines.push('No independent evaluation loaded. Engagement lift remains unknown.')
+  return lines.join('\n\n')
+}
+el('export').onclick=()=>{
+  const file=new Blob([summary(benchmark,experiment)],{type:'text/markdown'})
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(file)
+  a.download='ShadowMesh-validation.md'
+  a.click()
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
 read('benchmark.json').then(data=>{
   if (!data) throw Error()
   table('observed',data.observed)
-  table('policy',data.static,data.adaptive)
+  renderReplay(data)
+  benchmark=data
+  el('export').disabled=!checked
   el('digest').textContent=data.sha256
   const head = node(el('records'),'tr')
   for (const label of ['Line','Total','Unique','Published IDs']) node(head,'th',label)
@@ -93,10 +177,22 @@ read('benchmark.json').then(data=>{
   })
 }).catch(()=>{el('observed').textContent='Benchmark unavailable. Run the dashboard server and check benchmark.json.'})
 read('experiment.json').then(data=>{
+  if (data && !('Next visits with read attempt' in data.static)) throw Error()
+  checked=true
+  experiment=data
+  el('export').disabled=!benchmark
   if (!data) return
   table('comparison',data.static,data.adaptive)
   node(el('comparison'),'p','Operator-declared origin · '+data.origin+' | Excluded incomplete or ambiguous groups · '+data.excluded.join(' / ')+'. Δ = adaptive minus static, in percentage points for rates.')
+  if (data.visits) {
+    const box=node(el('comparison'),'details')
+    node(box,'summary','Inspect observed next visits')
+    for (const [arm,visits] of Object.entries(data.visits)) {
+      visits.forEach((v,i)=>node(box,'p',arm+' · visit '+(i+1)+' · '+v.action+' · '+v.target+
+        ' · visible '+v.visible+' · read attempt '+v.attempted+' · later commands '+(v.later??'N/A')))
+    }
+  }
   node(el('comparison'),'code',data.sha256.join(' / '))
-}).catch(()=>{el('comparison').textContent='Experiment file unreadable.'})
+}).catch(()=>{el('comparison').textContent='Re-import this experiment using the current validation module.'})
 </script>
 </html>
