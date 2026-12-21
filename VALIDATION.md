@@ -5,8 +5,8 @@
 From the repository root on the review/cowrie-evidence branch, run `python -m dashboard.server`. Open http://127.0.0.1:8501/validation.html or use Validation on the main dashboard. The committed report works offline with the standard-library dashboard server and requires no running containers or API keys. Use HTTP so the browser can fetch the JSON.
 
 1. Show the real observations, open the individual records and point out the difference between mean and median command count. Line numbers correspond to the public file.
-2. Show the paired policy bars. Both policies received exactly the same records. The outcome is a change to files in an isolated directory. No commands were executed.
-3. Show the experimental section. If no independent logs have been imported, state that engagement lift is unknown. Avoid claiming increased dwell time, realism, rule quality or PPO superiority.
+2. Show the paired policy bars. All three policies received the same records. Select a record and policy to inspect the input, action, sandbox outcome and scoring breakdown. Download the Markdown summary before the viva. The outcome is a change to files in an isolated directory. No commands were executed.
+3. Show the experimental section. If no independent logs have been imported, state that engagement lift is unknown. Avoid claiming increased dwell time, realism, rule quality or PPO superiority. A saved copy of the public-only results is in [ShadowMesh-validation.md](ShadowMesh-validation.md).
 
 ## Evidence and reproducibility
 
@@ -21,7 +21,11 @@ python -m unittest dashboard.test_validation
 
 The release groups post-authentication commands by IP for the period. A shared IP may represent several clients or connections. We set login_success true and session_active false for the offline policy input because these are historical post-authentication records. The SSH rule generator is used for every command-bearing record. The published labels and ShadowMesh substring-based technique matches are distinct measures, with different granularity. A rule candidate is an in-memory output, possibly repeated across records. It has not been evaluated for false positives or installed. The generated rules are never deployed.
 
-Each arm starts independently with empty placeholder files for each input. The do_nothing policy performs no writes. The deterministic show_fake_credentials_after_successful_session policy requests the next-session action on a successful closed record with commands. The executor writes into temporary directories. A changed sandbox has at least one nonempty file after the action. This is an executor test, not a Cowrie filesystem visibility test. All sampled inputs qualify by construction. A 100% response is expected and says nothing about human interest. There is no valid statistical test of a behavioural effect from these fixed inputs.
+Each arm starts independently with empty placeholder files for each input. The do_nothing policy performs no writes. The deterministic show_fake_credentials_after_successful_session policy requests the next-session action on a successful closed record with commands. The executor writes into temporary directories. A changed sandbox has at least one nonempty file after the action. This is an executor test, not a Cowrie filesystem visibility test. All sampled inputs qualify by construction. A 100% response is expected and says nothing about human interest. The third arm reads the trained shadowmesh_ppo_adaptive.zip actor using NumPy. The fixed SHA-256 protects against using an unexpected tensor layout. This checkpoint uses the default SB3 MlpPolicy architecture with two 64-unit tanh layers and a six-action output. The deterministic choice is the largest logit. No training, sampling, value-network estimate or model fallback occurs. Run the native parity test in the full agent environment to compare PPO.predict with these predictions.
+
+The displayed ten values follow agent/contracts.py. Missing duration, attempts, download count and brute-force flag use zero defaults. IP grouping makes the vector a reconstruction. The stored label count is separate from the heuristic feature used by the actor. agent/reward.py gives 0.5 per command and 3 per heuristic technique plus a post-login bonus of 5 for credentials or 3 for a file. The policy score rewards this design choice. It cannot establish behaviour change. Here the trained actor always selected a file, so the sample provides no evidence of diverse PPO decisions.
+
+For each arm the audit retains raw candidate counts, rejects missing or repeated SIDs, missing Snort literals, literals absent from input and malformed YARA command projections. It collapses accepted Snort patterns ignoring message and SID, and YARA patterns by the set of command strings, excluding unavailable IPs. This deliberately excludes IP-only Snort templates. No live rule is changed. Plaintext patterns cannot establish detection of encrypted SSH traffic. Validate syntax in the target engines and measure false positives separately.
 
 ## Independent evaluation on authorized isolated systems
 
@@ -35,7 +39,29 @@ Export a separate unmodified Cowrie JSONL file per snapshot from the cowrie-logs
 python -m dashboard.validation --pair /private/static.jsonl /private/adaptive.jsonl --origin simulated --matched
 ```
 
-Use real only for verified observational captures and synthetic for generated events. Origin and matching are operator attestations. Never relabel data to complete a comparison. The importer rejects overlapping IDs and excludes sessions without exactly one initial connect and one terminal close. It sorts timestamps, includes complete zero-command sessions, and counts only cowrie.command.input events. For consistent censoring use a common cutoff and allow equal time to close. Report exclusions. Duplicate input events can inflate counts. The bait proxy uses absolute path mentions for the configured .env, AWS credentials, system audit report, PHP config and SSH key. Relative names can be missed and mentions can be false positives.
+Use real only for verified observational captures and synthetic for generated events. Origin and matching are operator attestations. Never relabel data to complete a comparison. The importer rejects overlapping IDs and excludes sessions without exactly one initial connect and one terminal close. It sorts timestamps, includes complete zero-command sessions, and counts only cowrie.command.input events. For consistent censoring use a common cutoff and allow equal time to close. Report exclusions. Duplicate input events can inflate counts. Unlinked imports show N/A for attributable read attempts even when bait strings occur. This prevents counting activity in the triggering connection.
+
+### Independent human trials
+
+Download the blank CSV from the matched experiment section. Use consenting participants, separate anonymous participant codes, and identical task instructions and budgets. Randomize assignment before observation. Collect completely isolated trials sequentially per arm. Restore each clean snapshot between blocks. Use the same authorized warm-up procedure in both arms, then allow the assigned participant to explore freely in exactly one new connection. Keep all sessions including those with no commands. Never include simulated or scripted visits as human observations.
+
+Use one CSV row for each arm in every block. The exact header is
+
+```csv
+arm,block,participant,trigger,visit,ready_utc,path,action,visible
+```
+
+- arm is static or adaptive. Use the same block and predetermined absolute path across arms. Each participant appears once across both arms.
+- trigger and visit are distinct actual Cowrie session IDs in that arm. Each pair must be adjacent without overlapping connections. Every connection must be accounted for. Use separate log files for the two arms.
+- ready_utc is an ISO 8601 timestamp with timezone after trigger close and strictly before the next connection. Record the time you checked the target after execution or after the equivalent static waiting period. Use synchronized clocks.
+- action records the actual applied operation. Static uses do_nothing. Adaptive supports show_fake_file, show_fake_credentials or do_nothing. Confirm using executor records and filesystem evidence. Never infer execution from the agent decision. Record unsuccessful or unsupported actions in the trial log and report exclusions. Do not silently discard trials.
+- visible records yes or no based on an independent check of the decoy state. Paths are listed in dashboard/review.py. For show_fake_file the audit target is /home/admin/loot/system_audit.txt. Verify action, timestamps, visibility, matching and consent independently. The importer cannot establish these facts from Cowrie alone.
+
+```bash
+python -m dashboard.validation --pair /private/static.jsonl /private/adaptive.jsonl --origin human --visits /private/visits.csv --matched
+```
+
+Only the next visit contributes duration, commands, rule and technique metrics. The denominator for next-visit read attempt rate is every matched visit in that arm, including visits where the target was absent. The parser recognizes simple absolute-path cat, head, tail, more and less attempts. It can miss relative paths and compound commands. Additional commands after the first attempt are a separate within-visit measure. No successful read or returning attacker identity is inferred. For a blinded realism assessment, collect a separate participant rating before revealing the condition.
 
 Refresh the page to display the latest local pair. Aggregates and input hashes are written to dashboard/web/public/experiment.json and dashboard/web/dist/experiment.json. Keep those local and archive each pair before replacing it. The main dashboard server serves them to its users. The public benchmark is separate. No credentials or raw inputs are sent to the generator service.
 
