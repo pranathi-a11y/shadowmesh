@@ -24,6 +24,11 @@ code{overflow-wrap:anywhere}summary{cursor:pointer} @media(max-width:520px){tabl
 <p>First 100 records in the 2024 split. Each record groups post-login commands by source IP across the period. One record may span several connections. This convenience sample does not represent all traffic.</p>
 <div id="observed">Loading benchmark…</div>
 <p>Engagement proxy = records containing at least two commands. Distinct commands use exact strings. Missing timestamps and bait exposure are marked N/A. Candidate rules come from ShadowMesh’s generator in memory, counted per record without global deduplication. Technique labels and heuristic matches use different methods.</p>
+<h3>Command activity by record</h3>
+<div id="distribution"></div>
+<details><summary>Inspect individual public records</summary>
+<p>Source line number, exact command counts and published technique IDs. IPs and command text are omitted.</p>
+<div style="max-height:330px;overflow:auto"><table id="records"></table></div></details>
 <details><summary>Source and reproducibility</summary>
 <p>Derived from <a href="https://github.com/zyw-286/shell-attack-evolution-dataset/tree/main/dataset">Wang et al., IEEE SRDS 2025</a>, CC BY 4.0. Aggregated and reprocessed locally. Sample SHA-256</p><code id="digest"></code></details></section>
 <section id="replay"><small>OFFLINE REPLAY · IDENTICAL INPUTS</small>
@@ -71,6 +76,21 @@ read('benchmark.json').then(data=>{
   table('observed',data.observed)
   table('policy',data.static,data.adaptive)
   el('digest').textContent=data.sha256
+  const head = node(el('records'),'tr')
+  for (const label of ['Line','Total','Unique','Published IDs']) node(head,'th',label)
+  const buckets = [0,0,0,0,0]
+  for (const [line,count,unique,ids] of data.records) {
+    buckets[count===0 ? 0 : count===1 ? 1 : count<=5 ? 2 : count<=10 ? 3 : 4]++
+    const row = node(el('records'),'tr')
+    for (const v of [line,count,unique,ids.join(', ') || '—']) node(row,'td',v)
+  }
+  const chart = node(el('distribution'),'table')
+  buckets.forEach((n,i)=>{
+    const row = node(chart,'tr')
+    node(row,'td',['0','1','2–5','6–10','11+'][i]+' commands')
+    const cell = node(row,'td',n+' records')
+    node(cell,'i').style.width=(100*n/data.records.length)+'%'
+  })
 }).catch(()=>{el('observed').textContent='Benchmark unavailable. Run the dashboard server and check benchmark.json.'})
 read('experiment.json').then(data=>{
   if (!data) return
